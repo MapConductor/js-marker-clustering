@@ -375,7 +375,7 @@ export class MarkerClusterStrategy extends AbstractMarkerRenderingStrategy<Marke
             // 凸包ポリゴンの更新をアニメーション開始前に確定させる
             // （ポリゴンの描画とマーカーのアニメーションを競合させないため）。
             await this.onBeforeAnimation?.(debugInfos);
-            await markerRenderer.updateRenderedMarkers({
+            const rendered = await markerRenderer.updateRenderedMarkers({
                 desiredStates: desiredMarkerStates,
                 renderer,
                 token,
@@ -383,6 +383,17 @@ export class MarkerClusterStrategy extends AbstractMarkerRenderingStrategy<Marke
                 previousClusterMemberCenters,
                 nextClusterMemberCenters: plan.clusterMemberCenters,
             });
+
+            // A newer camera update overtook the transition animation, which took
+            // its half-placed markers down: the map does not show this plan. Do
+            // not record it as rendered, or the next pass at the same zoom finds
+            // its area covered, skips, and leaves the map empty (a wheel zoom
+            // ends with the same camera reported again, and React views re-read
+            // the camera on every re-render). Make the next pass render in full.
+            if (!rendered) {
+                this.forceNextRender = true;
+                return;
+            }
 
             this.renderState.commit(plan, cameraPosition, sourceStateVersionSnapshot);
         });

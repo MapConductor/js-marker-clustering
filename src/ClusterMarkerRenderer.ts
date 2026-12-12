@@ -59,7 +59,13 @@ export class ClusterMarkerRenderer {
         private readonly isCurrent: (token: number) => boolean,
     ) {}
 
-    async updateRenderedMarkers(params: UpdateRenderedMarkersParams): Promise<void> {
+    /**
+     * @returns true when the map now shows `desiredStates`; false when a newer
+     *   camera update overtook the transition animation, which then took its
+     *   half-placed markers down. The caller must not record such a pass as
+     *   rendered.
+     */
+    async updateRenderedMarkers(params: UpdateRenderedMarkersParams): Promise<boolean> {
         const {
             desiredStates, renderer, token, animateTransitions,
             previousClusterMemberCenters, nextClusterMemberCenters,
@@ -108,11 +114,11 @@ export class ClusterMarkerRenderer {
         }
 
         if (!animateZoom || (animatedRemoveEntries.length === 0 && animatedAddEntries.length === 0)) {
-            return;
+            return true;
         }
-        if (!this.isCurrent(token)) return;
+        if (!this.isCurrent(token)) return false;
 
-        await this.runTransitionAnimation(animatedAddEntries, animatedRemoveEntries, renderer, token);
+        return this.runTransitionAnimation(animatedAddEntries, animatedRemoveEntries, renderer, token);
     }
 
     /**
@@ -228,13 +234,15 @@ export class ClusterMarkerRenderer {
      *
      * 追い越されて途中で止まった場合は、出発点に置いたばかりのマーカーを
      * 取り下げる（放置すると出発点に取り残される）。
+     *
+     * @returns 最後まで再生できたとき true。
      */
     private async runTransitionAnimation(
         animatedAddEntries: AnimatedAdd[],
         animatedRemoveEntries: AnimatedRemove[],
         renderer: MarkerOverlayRenderer<MarkerState>,
         token: number,
-    ): Promise<void> {
+    ): Promise<boolean> {
         let animatedStartEntities: MarkerEntity<MarkerState>[] = [];
         if (animatedAddEntries.length > 0) {
             animatedStartEntities = await this.addStatesToRenderer(
@@ -276,6 +284,7 @@ export class ClusterMarkerRenderer {
         if (!completed && animatedStartEntities.length > 0) {
             await this.removeIfStillRendered(animatedStartEntities, renderer);
         }
+        return completed;
     }
 
     private async removeIfStillRendered(
