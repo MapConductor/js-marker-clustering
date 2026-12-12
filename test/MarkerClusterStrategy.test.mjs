@@ -249,3 +249,39 @@ test('onUpdate が続けて大量に来ても、再クラスタは 1 件ごと�
     assert.ok(plans >= 1, 'the edits are clustered');
     assert.equal(plans, 1, `re-clustered ${plans} times for ${states.length} edits`);
 });
+
+test('ズームのアニメーションが同じカメラで追い越されても、マーカーは描かれたまま残る', async () => {
+    // Wheel zoom: the render for the new zoom starts its transition animation,
+    // then the map reports the same camera again (the move end after the last
+    // move, or React re-reading the camera on a re-render). That bumps the token
+    // and stops the animation, which takes its half-placed markers down. The
+    // render used to be committed anyway, so the next render at the same zoom
+    // found its area covered and nothing to do, and the map stayed empty.
+    const strategy = new MarkerClusterStrategy({
+        cameraIdleDebounceMillis: 0,
+        enableZoomAnimation: true,
+        zoomAnimationDurationMillis: 200,
+    });
+    const renderer = fakeRenderer();
+    // Markers fill the view and beyond, as on a real map: the planned coverage
+    // then contains the view, which is what lets a render be skipped. Dense
+    // enough to cluster at zoom 10 and to cluster differently at zoom 12.
+    const view = bounds(-0.1, -0.1, 0.1, 0.1);
+    const grid = [];
+    for (let i = 0; i < 31; i++) {
+        for (let j = 0; j < 31; j++) grid.push(marker(`g${i}_${j}`, -0.15 + i * 0.01, -0.15 + j * 0.01));
+    }
+    await strategy.onAdd({ data: grid, viewport: view, renderer });
+    await strategy.onCameraChanged(camera(10, view), renderer);
+    await until(() => renderer.shown.size > 0, 'first render');
+
+    // Zoom in over the same area.
+    const zoomed = camera(12, view);
+    await strategy.onCameraChanged(zoomed, renderer);
+    // Mid-animation, the same camera arrives again.
+    await until(() => renderer.log.some(([op]) => op === 'change'), 'animation started', 3000);
+    await strategy.onCameraChanged(zoomed, renderer);
+
+    await sleep(1500);
+    assert.ok(renderer.shown.size > 0, `markers shown after the superseded animation (${renderer.shown.size})`);
+});
