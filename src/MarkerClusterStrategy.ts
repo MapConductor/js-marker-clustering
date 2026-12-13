@@ -325,7 +325,8 @@ export class MarkerClusterStrategy extends AbstractMarkerRenderingStrategy<Marke
             // 開きかけの処理も無効にする。
             await spiderfy.invalidateAndCollapse(renderer);
 
-            const covered = this.renderState.coverageBounds != null &&
+            const covered = this.renderState.isCommittedAt(zoom) &&
+                this.renderState.coverageBounds != null &&
                 geometry.containsBounds(this.renderState.coverageBounds, expandedBounds);
             if (!forced && !zoomChanged && covered && stableSource) {
                 this.renderState.renderCameraPosition = cameraPosition;

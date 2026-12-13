@@ -30,6 +30,11 @@ export class ClusterRenderState {
     private lastZoomKey: number | null = null;
     private clusteringTurn = 0;
 
+    // 最後に描き終えた計画のズーム。`lastZoomKey` は再クラスタの入口で進むので、
+    // その回が描く前に打ち切られると「ズームは変わっていない」と見えてしまう。
+    // カバー範囲が使えるのは、このズームで描き終えているときだけ。
+    private committedZoomKey: number | null = null;
+
     /**
      * ズームが変わったかを見て、変わっていれば周回数を進める。
      *
@@ -38,7 +43,7 @@ export class ClusterRenderState {
      * 小数第 2 位まででズームを丸めるので、わずかな揺れでは進まない。
      */
     updateClusteringTurn(zoom: number): ZoomChange {
-        const zoomKey = Math.round(zoom * ZOOM_KEY_SCALE);
+        const zoomKey = toZoomKey(zoom);
         if (this.lastZoomKey === null) {
             this.clusteringTurn = 1;
             this.lastZoomKey = zoomKey;
@@ -50,6 +55,17 @@ export class ClusterRenderState {
             this.lastZoomKey = zoomKey;
         }
         return { turn: this.clusteringTurn, zoomChanged };
+    }
+
+    /**
+     * このズームの計画を描き終えているか。カバー範囲による早期終了の条件。
+     *
+     * ズームの変わった再クラスタが描く前に追い越されると、次の回は
+     * 「ズームは変わっていない」と判断する。前のズームのカバー範囲は広いので
+     * ビューポートが収まり、ここを見ないと何も描かずに終わってしまう。
+     */
+    isCommittedAt(zoom: number): boolean {
+        return this.committedZoomKey === toZoomKey(zoom);
     }
 
     /** `ClusterPlanner` に渡す形で取り出す。 */
@@ -70,6 +86,7 @@ export class ClusterRenderState {
         this.coverageBounds = plan.coverageBounds.isEmpty ? null : plan.coverageBounds;
         this.sourceFingerprints = plan.sourceFingerprints;
         this.renderCameraPosition = cameraPosition;
+        this.committedZoomKey = toZoomKey(cameraPosition.zoom);
         this.sourceStateVersion = sourceStateVersion;
     }
 
@@ -82,6 +99,11 @@ export class ClusterRenderState {
         this.sourceFingerprints = new Map();
         this.renderCameraPosition = null;
         this.lastZoomKey = null;
+        this.committedZoomKey = null;
         this.clusteringTurn = 0;
     }
+}
+
+function toZoomKey(zoom: number): number {
+    return Math.round(zoom * ZOOM_KEY_SCALE);
 }

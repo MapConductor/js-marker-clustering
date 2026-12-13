@@ -285,3 +285,39 @@ test('ズームのアニメーションが同じカメラで追い越されて�
     await sleep(1500);
     assert.ok(renderer.shown.size > 0, `markers shown after the superseded animation (${renderer.shown.size})`);
 });
+
+test('ズームの変わった再クラスタが描く前に追い越されても、次の回で描き直す', async () => {
+    // Tap a cluster, then pan slightly while the map zooms in: the render for
+    // the new zoom records the zoom as it starts, then gets superseded before it
+    // draws (here while waiting for prepareExpand). The next render at the same
+    // zoom saw "no zoom change", its viewport fit inside the wider coverage of
+    // the plan committed at the old zoom, and it skipped. cleanupStaleMarkers
+    // had already taken the old zoom's clusters down, so the map stayed empty.
+    let prepareCalls = 0;
+    const strategy = new MarkerClusterStrategy({
+        cameraIdleDebounceMillis: 0,
+        prepareExpand: async () => {
+            prepareCalls++;
+            await sleep(300);
+        },
+    });
+    const renderer = fakeRenderer();
+    const view = bounds(-0.1, -0.1, 0.1, 0.1);
+    const grid = [];
+    for (let i = 0; i < 31; i++) {
+        for (let j = 0; j < 31; j++) grid.push(marker(`g${i}_${j}`, -0.15 + i * 0.01, -0.15 + j * 0.01));
+    }
+    await strategy.onAdd({ data: grid, viewport: view, renderer });
+    await strategy.onCameraChanged(camera(10, view), renderer);
+    await until(() => renderer.shown.size > 0, 'first render');
+
+    // Zoom in far enough that members come out as single markers.
+    const zoomed = camera(14, view);
+    await strategy.onCameraChanged(zoomed, renderer);
+    await until(() => prepareCalls > 0, 'waiting for prepareExpand', 3000);
+    // While it waits, the camera arrives again at the same zoom.
+    await strategy.onCameraChanged(zoomed, renderer);
+
+    await sleep(1500);
+    assert.ok(renderer.shown.size > 0, `markers shown after the superseded render (${renderer.shown.size})`);
+});
