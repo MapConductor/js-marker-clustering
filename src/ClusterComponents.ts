@@ -38,6 +38,8 @@ export interface ClusterComponentsOptions {
     renderedMarkerEntities: Map<string, MarkerEntity<MarkerState>>;
     defaultMarkerIcon: BitmapIcon;
     onRender: (request: RenderRequest) => Promise<void>;
+    /** A marker was drawn while its icon's image was loading: the image is there now. */
+    onIconImageSettled?: () => void;
     sourceStateProvider: (id: string) => MarkerState | undefined;
     overrides?: ClusterComponentOverrides;
 }
@@ -92,6 +94,7 @@ export class ClusterComponents {
             options.defaultMarkerIcon,
             options.zoomAnimationDurationMillis,
             isCurrent,
+            options.onIconImageSettled,
         );
 
         this.spiderfy = new SpiderfyController({
