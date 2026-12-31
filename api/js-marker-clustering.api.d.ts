@@ -472,6 +472,16 @@ declare class MarkerClusterStrategy extends AbstractMarkerRenderingStrategy<Mark
      * polygons reflect the current camera position as soon as they are enabled.
      */
     forceRender(): void;
+    private iconRedrawQueued;
+    /**
+     * A marker (a cluster's, mostly: `clusterIconProvider` gives an
+     * `ImageIcon(url)` that may still be loading) was drawn without its image.
+     * Nothing else draws it again while the camera stays (a cluster's state is
+     * the strategy's, no one subscribes to it), so render once more: the pass
+     * finds its fingerprint changed and draws the image. Images that arrive
+     * together make one pass.
+     */
+    private redrawForLoadedIcons;
     onAdd(params: {
         data: MarkerState[];
         viewport: GeoRectBounds;
