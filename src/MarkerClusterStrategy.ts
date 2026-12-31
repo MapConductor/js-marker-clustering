@@ -146,6 +146,7 @@ export class MarkerClusterStrategy extends AbstractMarkerRenderingStrategy<Marke
             renderedMarkerEntities: this.renderedMarkerEntities,
             defaultMarkerIcon: this.defaultMarkerIcon,
             onRender: (request) => this.renderClusters(request),
+            onIconImageSettled: () => this.redrawForLoadedIcons(),
             sourceStateProvider: (id) => this.sourceStates.get(id),
             overrides,
         });
@@ -207,6 +208,25 @@ export class MarkerClusterStrategy extends AbstractMarkerRenderingStrategy<Marke
         const renderer = scheduler.lastRenderer;
         if (!renderer) return;
         scheduler.enqueue(cameraPosition, viewport, renderer, scheduler.nextToken());
+    }
+
+    private iconRedrawQueued = false;
+
+    /**
+     * A marker (a cluster's, mostly: `clusterIconProvider` gives an
+     * `ImageIcon(url)` that may still be loading) was drawn without its image.
+     * Nothing else draws it again while the camera stays (a cluster's state is
+     * the strategy's, no one subscribes to it), so render once more: the pass
+     * finds its fingerprint changed and draws the image. Images that arrive
+     * together make one pass.
+     */
+    private redrawForLoadedIcons(): void {
+        if (this.iconRedrawQueued) return;
+        this.iconRedrawQueued = true;
+        queueMicrotask(() => {
+            this.iconRedrawQueued = false;
+            this.forceRender();
+        });
     }
 
     override async onAdd(params: {

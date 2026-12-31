@@ -6,6 +6,8 @@ import {
     type ChangeParams,
     type GeoPoint,
     type MarkerEntity,
+    type MarkerFingerPrint,
+    type MarkerIcon,
     type MarkerManager,
     type MarkerOverlayRenderer,
     type MarkerState,
@@ -57,7 +59,23 @@ export class ClusterMarkerRenderer {
         private readonly zoomAnimationDurationMillis: number,
         /** 呼び出し時のトークンがまだ最新か。古くなったら描画を打ち切る。 */
         private readonly isCurrent: (token: number) => boolean,
+        /** 読み込み中の画像で描いたアイコンの画像が届いた（描き直しの合図）。 */
+        private readonly onIconImageSettled?: () => void,
     ) {}
+
+    /**
+     * 描く直前の指紋。`renderer.onAdd` / `onChange` を待つ間に画像が届くと、
+     * 後から取った指紋は「画像入りで描いた」ことになり、次の差分で飛ばされる
+     * （js-sdk-core の `MarkerIngestionEngine` と同じ扱い）。画像がまだなら、
+     * 届いたときに描き直しを頼む。
+     */
+    private fingerPrintAtDraw(state: MarkerState): MarkerFingerPrint {
+        const icon = state.icon as (MarkerIcon & { onceImageSettled?: (listener: () => void) => boolean }) | null;
+        if (this.onIconImageSettled && typeof icon?.onceImageSettled === 'function') {
+            icon.onceImageSettled(this.onIconImageSettled);
+        }
+        return state.fingerPrint();
+    }
 
     /**
      * @returns true when the map now shows `desiredStates`; false when a newer
@@ -206,6 +224,7 @@ export class ClusterMarkerRenderer {
 
             if (fingerPrintEquals(prev.fingerPrint, state.fingerPrint())) continue;
 
+            nextEntity.fingerPrint = this.fingerPrintAtDraw(state);
             changeParams.push({
                 current: nextEntity,
                 prev,
@@ -223,6 +242,7 @@ export class ClusterMarkerRenderer {
                 state: changeParams[index].current.state,
                 isRendered: true,
             });
+            entity.fingerPrint = changeParams[index].current.fingerPrint;
             this.markerManager.registerEntity(entity);
             this.renderedMarkerEntities.set(entity.state.id, entity);
         });
@@ -305,10 +325,11 @@ export class ClusterMarkerRenderer {
         renderer: MarkerOverlayRenderer<MarkerState>,
     ): Promise<MarkerEntity<MarkerState>[]> {
         if (states.length === 0) return [];
-        const addParams: AddParams[] = states.map((state) => ({
-            state,
-            bitmapIcon: state.icon?.toBitmapIcon() ?? this.defaultMarkerIcon,
-        }));
+        const fingerPrints: MarkerFingerPrint[] = [];
+        const addParams: AddParams[] = states.map((state) => {
+            fingerPrints.push(this.fingerPrintAtDraw(state));
+            return { state, bitmapIcon: state.icon?.toBitmapIcon() ?? this.defaultMarkerIcon };
+        });
         const actualMarkers = await renderer.onAdd(addParams);
         const addedEntities: MarkerEntity<MarkerState>[] = [];
         actualMarkers.forEach((actual, index) => {
@@ -318,6 +339,7 @@ export class ClusterMarkerRenderer {
                 state: addParams[index].state,
                 isRendered: true,
             });
+            entity.fingerPrint = fingerPrints[index];
             this.markerManager.registerEntity(entity);
             this.renderedMarkerEntities.set(entity.state.id, entity);
             addedEntities.push(entity);

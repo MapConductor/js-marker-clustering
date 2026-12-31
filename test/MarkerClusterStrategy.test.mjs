@@ -321,3 +321,47 @@ test('ズームの変わった再クラスタが描く前に追い越されて�
     await sleep(1500);
     assert.ok(renderer.shown.size > 0, `markers shown after the superseded render (${renderer.shown.size})`);
 });
+
+/** `ImageIcon(url)` の代わり: 画像が届くまでは空、届くとハッシュが変わる。 */
+function loadingIcon() {
+    let ready = false;
+    const listeners = [];
+    return {
+        get ready() { return ready; },
+        onceImageSettled(listener) {
+            if (ready) return false;
+            listeners.push(listener);
+            return true;
+        },
+        settle() {
+            ready = true;
+            listeners.splice(0).forEach((listener) => listener());
+        },
+        hashCode() { return ready ? 2 : 1; },
+        toBitmapIcon() { return { ready }; },
+    };
+}
+
+test('画像を読み込み中のクラスタアイコンは、描いている最中に届いても、カメラを動かさずに画像入りで描き直す', async () => {
+    const icon = loadingIcon();
+    const strategy = new MarkerClusterStrategy({ cameraIdleDebounceMillis: 0, clusterIconProvider: () => icon });
+    const renderer = fakeRenderer();
+    const drawn = [];
+    const onAdd = renderer.onAdd.bind(renderer);
+    renderer.onAdd = async (params) => {
+        drawn.push(...params.filter((d) => d.state.id.startsWith('cluster_')).map((d) => d.bitmapIcon.ready));
+        // The image arrives while the map adds the marker.
+        await sleep(5);
+        icon.settle();
+        return onAdd(params);
+    };
+    const onChange = renderer.onChange.bind(renderer);
+    renderer.onChange = async (params) => {
+        drawn.push(...params.filter((d) => d.current.state.id.startsWith('cluster_')).map((d) => d.bitmapIcon.ready));
+        return onChange(params);
+    };
+    await strategy.onAdd({ data: fixture(), viewport: VIEW, renderer });
+    await strategy.onCameraChanged(camera(10), renderer);
+    await until(() => drawn.includes(true), 'the cluster drawn again with its image');
+    assert.deepEqual(drawn, [false, true], 'drawn blank first, then with the image (no camera move)');
+});
